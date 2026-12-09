@@ -1,0 +1,1 @@
+{"name":"flatbush-after-hours","private":true,"type":"module","scripts":{"preview":"python -m http.server 8765 --directory dist","test":"python -m unittest discover -s tests && node --test tests/analytics.test.mjs"}}
