@@ -1,33 +1,30 @@
-name: Collect B41 and deploy dashboard
+name: Deploy B41 dashboard
 
 on:
   push:
     branches: [main]
     paths: ['dist/**', 'scripts/**', 'tests/**', 'requirements.txt', '.github/workflows/**']
-  schedule:
-    # UTC; every hour, including all overnight hours in New York.
-    # Off-hour offsets reduce, but do not eliminate, scheduler delays.
-    - cron: '11,41 * * * *'
   workflow_dispatch:
     inputs:
       collect:
-        description: 'Collect six minutes of fresh MTA B41 observations'
+        description: 'Also start the continuous collector'
         type: boolean
-        default: true
+        default: false
 
 permissions:
-  contents: write
+  contents: read
+  actions: write
   pages: write
   id-token: write
 
 concurrency:
-  group: flatbush-collection-and-deployment
+  group: flatbush-dashboard-deployment
   cancel-in-progress: false
 
 jobs:
-  update:
+  deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -42,48 +39,19 @@ jobs:
         with:
           node-version: '24'
       - run: python -m pip install -r requirements.txt
-      - name: Check public files and Git history for private information
-        run: python scripts/check_privacy.py --history
-      - name: Verify analytics and collector
-        run: npm test
-      - name: Check collector configuration
-        id: collector_config
-        env:
-          MTA_BUSTIME_API_KEY: ${{ secrets.MTA_BUSTIME_API_KEY }}
-          COLLECTION_REQUESTED: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.collect) }}
+      - name: Verify public files and analytics
         run: |
-          if [ -n "$MTA_BUSTIME_API_KEY" ]; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            if [ "$COLLECTION_REQUESTED" = "true" ]; then
-              echo "::warning::MTA_BUSTIME_API_KEY is not configured. Publishing saved observations; live collection is waiting for the repository secret."
-            fi
-          fi
-      - name: Collect B41 across the full 24-hour day
-        id: collect
-        if: steps.collector_config.outputs.ready == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.collect))
+          python scripts/check_privacy.py --history
+          npm test
+      - name: Start collector when explicitly requested
+        if: github.event_name == 'workflow_dispatch' && inputs.collect
         env:
-          MTA_BUSTIME_API_KEY: ${{ secrets.MTA_BUSTIME_API_KEY }}
-        run: python scripts/tracker.py --minutes 6
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run collect.yml --ref main
       - name: Build dashboard data
         run: python scripts/tracker.py --build
-      - name: Save observations and restart state
-        if: always() && steps.collect.outcome != 'skipped' && steps.collect.outcome != ''
-        run: |
-          git config user.name "Flatbush Tracker"
-          git config user.email "flatbush-tracker@users.noreply.github.com"
-          git add data/days data/collection.json dist/data/hourly.json
-          git add -f data/raw
-          if ! git diff --cached --quiet; then
-            git commit -m "Update B41 hourly observations"
-            git pull --rebase origin main
-            git push origin HEAD:main
-          fi
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
-      - name: Upload the static dashboard only
-        uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
       - name: Deploy GitHub Pages

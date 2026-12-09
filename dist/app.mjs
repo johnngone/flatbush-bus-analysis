@@ -43,7 +43,7 @@ async function refresh(){
     render();
     const age=(Date.now()-Date.parse(data.latestSnapshot))/60000;
     const archive=!data.collection?.active;
-    $('status-label').textContent=archive?'IMPORTED ARCHIVE':age<20?'RECENT MTA SAMPLES':age<90?'AWAITING NEXT SAMPLE':'COLLECTION STALE';
+    $('status-label').textContent=archive?'IMPORTED ARCHIVE':age<20?'RECENT MTA SAMPLES':age<90?'COLLECTION DELAYED':'COLLECTION STALE';
     $('freshness').textContent=`Last sample ${fmtTimestamp(data.latestSnapshot)} · Checked ${new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/New_York'})} ET`;
     $('collection-detail').textContent=archive?'This copy is showing an imported archive. An unattended collector has not been connected.':`Collector mode: ${data.collection.mode}. Last successful poll: ${fmtTimestamp(data.collection.lastSuccessfulPoll||data.latestSnapshot)}. Freshness is based on the latest sample, not the last page refresh.`;
     $('stat-latest').textContent=fmtTimestamp(data.latestSnapshot,{month:'short',day:'numeric'});
@@ -67,7 +67,7 @@ function render(){
   const missingHours=state.hours.filter(h=>!state.rows.some(r=>r.hour===h));
   const archive=!state.data.collection?.active;
   const fraction=expected?Math.round(100*bins.size/expected):0;
-  $('coverage-note').innerHTML=`<strong>${bins.size?`${fraction<100?'Only ':''}${fraction}% of selected date-hours have a usable speed estimate.`:'No usable observations in this selection.'}</strong> ${missingHours.length?`Missing throughout the selection: ${esc(missingHours.map(hourLabel).join(', '))}. `:''}${archive?'This copy uses imported observations. Connect the 24-hour collector to begin recording new hours.':'Missing hours stay empty. Sampling is intermittent, and scheduled jobs can be delayed.'}`;
+  $('coverage-note').innerHTML=`<strong>${bins.size?`${fraction<100?'Only ':''}${fraction}% of selected date-hours have a usable speed estimate.`:'No usable observations in this selection.'}</strong> ${missingHours.length?`Missing throughout the selection: ${esc(missingHours.map(hourLabel).join(', '))}. `:''}${archive?'This copy uses imported observations. Connect the 24-hour collector to begin recording new hours.':'Missing hours mean no usable observation, not an MTA overnight cutoff. Check the latest sample time; collection gaps remain empty.'}`;
   for(const d of ['S','N']){
     const rows=state.rows.filter(r=>r.direction===d), val=meanHours(rows), complete=new Set(rows.map(r=>r.hour)).size===state.hours.length;
     $('stat-'+d.toLowerCase()).innerHTML=val==null?'—':`${val.toFixed(1)}<small>mph${complete?'':' · partial'}</small>`;
@@ -117,6 +117,7 @@ function renderHeatmap(dates){
   const overnight=state.hours[0]>state.hours.at(-1),first=overnight?state.hours[0]:0;
   const hours=ALL.map(h=>(h+first)%24);
   const lookup=new Map(state.data.rows.filter(r=>r.direction===direction).map(r=>[r.date+'|'+r.hour,r]));
+  const coverage=new Map((state.data.coverage||[]).map(c=>[c.date+'|'+c.hour,c]));
   let html='<div class="heat-grid"><div class="heat-hour">'+(overnight?'Night of':'Date')+'</div>';
   for(const h of hours)html+=`<div class="heat-hour">${String(h).padStart(2,'0')}</div>`;
   const details=[];
@@ -126,7 +127,9 @@ function renderHeatmap(dates){
     for(const hour of hours){
       const actualDate=overnight&&hour<first?shiftDate(date,1):date;
       const r=lookup.get(actualDate+'|'+hour),excluded=!state.hours.includes(hour);
-      const text=`${fmtDate(actualDate,{weekday:'short',month:'short',day:'numeric',year:'numeric'})}, ${hourLabel(hour)}–${hourLabel((hour+1)%24)} ET · ${directionLabel(direction)}: ${r?`${mph(r.mph)} · ${r.vehicles} buses · ${r.pairs} GPS pairs · ~${(r.sampledSeconds/60).toFixed(1)} sampled minutes${r.limited?' · limited sample':''}`:'No usable speed estimate'}${excluded?' · Outside the selected time window':''}`;
+      const cov=coverage.get(actualDate+'|'+hour);
+      const missing=cov?`No usable speed estimate despite ${cov.polls} MTA polls (~${(cov.sampledSeconds/60).toFixed(1)} sampled minutes). Too few qualifying B41 GPS pairs in this direction.`:'No collection samples for this hour. This is a gap in our archive, not an MTA operating-hours statement.';
+      const text=`${fmtDate(actualDate,{weekday:'short',month:'short',day:'numeric',year:'numeric'})}, ${hourLabel(hour)}–${hourLabel((hour+1)%24)} ET · ${directionLabel(direction)}: ${r?`${mph(r.mph)} · ${r.vehicles} buses · ${r.pairs} GPS pairs · ~${(r.sampledSeconds/60).toFixed(1)} sampled minutes${r.limited?' · limited sample':''}`:missing}${excluded?' · Outside the selected time window':''}`;
       const i=details.push(text)-1;
       html+=`<button type="button" data-cell="${i}" class="heat-cell${r?'':' missing'}${excluded?' excluded':''}${r?.limited?' limited':''}" ${r?`style="background:${heatColor(r.mph)};color:${r.mph<7?'#dce7e4':'#13271e'}"`:''} aria-label="${esc(text)}">${r?r.mph.toFixed(0):'–'}</button>`;
     }

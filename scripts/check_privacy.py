@@ -3,6 +3,8 @@ import argparse
 import gzip
 from pathlib import Path
 import re
+import os
+from urllib.parse import quote
 import subprocess
 import sys
 
@@ -18,6 +20,10 @@ def git(*args):
 
 def issues(data):
     found=[]
+    for name in ('MTA_BUSTIME_API_KEY','GH_TOKEN'):
+        value=os.environ.get(name,'')
+        if len(value)>=8 and any(candidate.encode() in data for candidate in (value,quote(value,safe=''))):
+            found.append('configured secret value')
     if HOME_PATH.search(data): found.append('personal home-directory path')
     if any(m.group().lower() not in ALLOWED_EMAILS for m in EMAIL.finditer(data)):
         found.append('email address outside the automation allowlist')

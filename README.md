@@ -26,23 +26,23 @@ Public files and commit history are checked by `python scripts/check_privacy.py 
 1. Create a repository you control, using `main` as the default branch. Push this project to it (the initial local repository includes the compact B41 raw archive needed for restart-safe processing).
 2. In repository **Settings → Pages**, choose **GitHub Actions** as the source.
 3. Request an MTA Bus Time developer key at https://register.developer.obanyc.com/ . Add it in **Settings → Secrets and variables → Actions → New repository secret**, named `MTA_BUSTIME_API_KEY`. Never put the key in `dist`, `config.json`, a browser URL, or a committed file.
-4. Enable Actions if GitHub prompts you. Under **Actions → Collect B41 and deploy dashboard**, run the workflow with collection checked. Confirm both collection and deployment succeed. The Pages URL appears in the deployment step and repository Pages settings.
+4. Enable Actions if GitHub prompts you. Under **Actions: Continuous B41 collector**, run the workflow. Confirm that collection checkpoints appear and **Deploy B41 dashboard** succeeds. The Pages URL appears in repository Pages settings.
 
-The workflow polls only B41 every 30 seconds for six minutes at approximately :11 and :41 of **every UTC hour**, including all New York overnight hours. It saves compact raw B41 snapshots, rebuilds estimates, and deploys `dist/`. Samples are intermittent: this is about 12 sampled minutes per hour, not uninterrupted surveillance. It stores all directions and all hours going forward. New days do not need to be entered by hand.
+The **Continuous B41 collector** polls only B41 every 30 seconds across all 24 hours, including midnight to 6 a.m. It saves a first checkpoint after about a minute, then about every five minutes, and explicitly dispatches **Deploy B41 dashboard**. Polling pauses briefly for checkpointing and job handoffs. A job hands off to its successor before its five-hour budget ends; an hourly cron is a restart backstop, not the primary clock. Only one collector can write at a time. New days do not need to be entered by hand.
 
-GitHub Pages can serve automatically updated data, but it cannot run a permanent collector itself. GitHub Actions performs collection. Scheduled runs can be delayed, dropped, or disabled after inactivity in public repositories. Check Actions periodically; the page shows old sample timestamps and a stale state when collection stops. Actions billing/quotas depend on repository visibility and account plan. An imported preview does **not** become live just because the page refreshes.
+GitHub Pages can serve automatically updated data, but it cannot run a permanent collector itself. GitHub Actions performs collection. The original twice-hourly cron did not start any unattended runs on the first night; it has been replaced with a running collector and explicit automatic handoffs. The backup schedule can still be delayed, dropped, or disabled. Check Actions periodically; the page shows old sample timestamps and a stale state when collection stops. Actions billing/quotas depend on repository visibility and account plan. An imported preview does **not** become live just because the page refreshes.
 
 The page re-fetches `dist/data/hourly.json` every 60 seconds while visible. This does not make MTA calls or expose your key. The imported archive is labeled as an archive until actual collection succeeds.
 
 The default 14-day date range advances when observations arrive for a new date. If you choose dates manually, your range stays fixed during refreshes. Reset restores the rolling range.
 
-While the repository secret is missing, the workflow publishes the existing archive and reports that live collection is waiting for configuration. Adding the secret enables collection on the next scheduled run, or immediately through a manual workflow run.
+Without the repository secret, the dashboard can still publish existing data; starting collection requires the secret. Start **Continuous B41 collector** after adding it. To stop collection, disable that workflow and cancel its running and queued jobs; cancellation alone allows an automatic successor to restart it.
 
 If you host the dashboard somewhere else and want it to follow your GitHub collector, set `dist/config.json`'s `dataUrl` to your public repository's raw URL, for example `https://raw.githubusercontent.com/YOUR-NAME/YOUR-REPO/main/dist/data/hourly.json`. That data source must permit browser CORS requests. The default relative URL works directly on Pages without that configuration.
 
 ## Denser, continuous overnight collection
 
-For an always-on computer/server, use the same code without the six-minute burst limit:
+For an always-on computer/server outside GitHub, run the standalone poller:
 
 ```powershell
 $env:MTA_BUSTIME_API_KEY = 'your-key'
