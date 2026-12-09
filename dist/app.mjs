@@ -1,6 +1,8 @@
 import {NIGHT,ALL,DAY,shiftDate,dayKey,latestWindowDate,meanHours,filterRows,dailySeries,hourlySeries,dateRange} from './analytics.mjs';
+import {WEEKDAYS,mergeObservations,compareWeekHours,changeColor} from './comparison.mjs';
 const $=id=>document.getElementById(id);
 const state={data:null,window:'night',hours:NIGHT,rows:[],showAll:false,followLatest:true,config:{dataUrl:'./data/hourly.json',refreshSeconds:60},loading:false};
+Object.assign(state,{history:null,changeMetric:'percent',changeCells:[],changeSelected:null,changeFollow:true});
 const colors={S:'#e6f294',N:'#83c8e9'};
 const fmtDate=(d,opts={month:'short',day:'numeric'})=>new Intl.DateTimeFormat('en-US',{...opts,timeZone:'UTC'}).format(new Date(d+'T12:00:00Z'));
 const fmtTimestamp=(d,opts={month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'})=>new Intl.DateTimeFormat('en-US',{...opts,timeZone:'America/New_York'}).format(new Date(d));
@@ -31,12 +33,25 @@ function validate(data){
   if(!data.rows.length)throw Error('No usable speed estimates yet');
   return data;
 }
+async function loadHistory(){
+  if(state.history)return state.history;
+  try{
+    const response=await fetch('./data/comparison-history.json',{cache:'no-cache'});
+    if(!response.ok)return null;
+    state.history=validate(await response.json());return state.history;
+  }catch{return null;}
+}
 async function refresh(){
   if(state.loading)return;state.loading=true;$('refresh').disabled=true;
   try{
     const url=new URL(state.config.dataUrl,location.href);url.searchParams.set('_',Date.now());
-    const response=await fetch(url,{cache:'no-store'});if(!response.ok)throw Error('Data request failed');
+    const [response,history]=await Promise.all([fetch(url,{cache:'no-store'}),loadHistory()]);if(!response.ok)throw Error('Data request failed');
     const data=validate(await response.json()), first=!state.data;
+    if(history){
+      data.rows=mergeObservations(history.rows,data.rows);
+      const coverage=new Map([...(history.coverage||[]),...(data.coverage||[])].map(c=>[c.date+'|'+c.hour,c]));
+      data.coverage=[...coverage.values()];
+    }
     state.data=data;
     if(first)reset();
     else if(state.followLatest)rollingDates();
@@ -53,6 +68,7 @@ async function refresh(){
 }
 function render(){
   if(!state.data)return;tip.hidden=true;
+  renderComparison();
   const f=filters();
   if(!f.start||!f.end||f.start>f.end){$('filter-note').textContent='Choose a start date on or before the end date.';return;}
   if(dateRange(f.start,f.end).length>730){$('filter-note').textContent='Choose a date range of at most two years.';return;}
@@ -80,6 +96,66 @@ function render(){
   const hourly=hourlySeries(state.rows,state.hours);
   chart('hourly-chart',hourly,state.hours,r=>r.hour,h=>hourLabel(h),'hourly');
   renderHeatmap(dates);renderTable();
+}
+function comparisonOptions(){return {beforeStart:$('before-start').value,beforeEnd:$('before-end').value,
+  afterStart:$('after-start').value,afterEnd:$('after-end').value,direction:$('change-direction').value};}
+function signedChange(value,metric='percent'){
+  if(value==null)return 'No comparison';
+  if(Math.abs(value)<0.05)value=0;
+  return `${value>0?'+':''}${value.toFixed(metric==='percent'?(Math.abs(value)<10&&value!==0?1:0):1)}${metric==='percent'?'%':' mph'}`;
+}
+function comparisonText(c){
+  const before=c.before.mph==null?'No before-period data':`${mph(c.before.mph)} across ${c.before.days} date${c.before.days===1?'':'s'}`;
+  const after=c.after.mph==null?'No after-period data':`${mph(c.after.mph)} across ${c.after.days} date${c.after.days===1?'':'s'}`;
+  return `${c.weekday}, ${hourLabel(c.hour)} to ${hourLabel((c.hour+1)%24)} ET / ${directionLabel(c.direction)}\nBefore: ${before}\nAfter: ${after}\nChange: ${signedChange(c.percent)} / ${signedChange(c.change,'change')}${c.change!=null&&c.limited?'\nLimited sample: fewer than 3 dates in a period or limited GPS observations.':''}`;
+}
+function renderComparison(){
+  if(state.changeFollow||!$('after-end').value)$('after-end').value=latestWindowDate([...state.data.rows,...(state.data.coverage||[])],ALL);
+  const o=comparisonOptions();
+  if(!o.beforeStart||!o.beforeEnd||!o.afterStart||!o.afterEnd||o.beforeStart>o.beforeEnd||o.afterStart>o.afterEnd||o.beforeEnd>=o.afterStart){
+    $('change-coverage-note').textContent='Choose valid, non-overlapping periods: the before period must end before the after period starts.';
+    $('change-matrix').innerHTML='';$('change-detail').textContent='The selected periods cannot be compared.';state.changeCells=[];return;
+  }
+  state.changeCells=compareWeekHours(state.data.rows,o);
+  const valid=state.changeCells.filter(c=>c[state.changeMetric]!=null);
+  const limited=valid.filter(c=>c.limited).length;
+  const hasBeforeNight=state.changeCells.some(c=>(c.hour<6||c.hour===23)&&c.before.days>0);
+  $('change-period-note').textContent=`Before ${fmtDate(o.beforeStart)} to ${fmtDate(o.beforeEnd,{month:'short',day:'numeric',year:'numeric'})}; after ${fmtDate(o.afterStart)} to ${fmtDate(o.afterEnd,{month:'short',day:'numeric',year:'numeric'})}. These dates apply only to this comparison. The default baseline is the last four weeks of construction.`;
+  $('change-coverage-note').textContent=`${valid.length} of 168 weekday/hour pairs can be compared; ${limited} use limited samples.${!hasBeforeNight?' No pre-opening 11 p.m.-to-6 a.m. observations are available in this archive, so those overnight changes cannot be calculated.':''}${!state.history?' Historical backfill could not be loaded; using the available live archive.':''}`;
+  $('change-scale-note').textContent=state.changeMetric==='percent'?'Gray: within 2% / full color at 50%':'Gray: within 0.1 mph / full color at 4 mph';
+  let html='<div class="change-grid"><div class="change-hour">Weekday / hour</div>';
+  for(const h of ALL)html+=`<div class="change-hour">${hourLabel(h).replace(' ','')}</div>`;
+  for(let day=0;day<7;day++){
+    html+=`<div class="change-weekday">${WEEKDAYS[day]}</div>`;
+    for(let hour=0;hour<24;hour++){
+      const index=day*24+hour,c=state.changeCells[index],v=c[state.changeMetric];
+      const available=v!=null;
+      const label=available?signedChange(v,state.changeMetric).replace(' mph',''):'—';
+      html+=`<button type="button" data-change-cell="${index}" class="change-cell${available?'':' unavailable'}${available&&c.limited?' limited':''}" ${available?`style="background:${changeColor(v,state.changeMetric)}"`:''} aria-pressed="${state.changeSelected===index}" aria-label="${esc(comparisonText(c))}">${esc(label)}</button>`;
+    }
+  }
+  $('change-matrix').innerHTML=html+'</div>';
+  $('change-matrix').querySelectorAll('[data-change-cell]').forEach(node=>{
+    const index=Number(node.dataset.changeCell);tooltip(node,comparisonText(state.changeCells[index]));
+    node.addEventListener('click',()=>{state.changeSelected=index;renderComparisonDetail();});
+  });
+  if(state.changeSelected==null)state.changeSelected=state.changeCells.findIndex(c=>c.change!=null&&c.day===0&&c.hour===8);
+  if(state.changeSelected<0)state.changeSelected=state.changeCells.findIndex(c=>c.change!=null);
+  if(state.changeSelected<0)state.changeSelected=0;
+  renderComparisonDetail();
+}
+function renderComparisonDetail(){
+  const c=state.changeCells[state.changeSelected];if(!c)return;
+  $('change-matrix').querySelectorAll('[data-change-cell]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.changeCell)===state.changeSelected)));
+  const missing=c.before.mph==null||c.after.mph==null;
+  const reason=missing?`${c.before.mph==null?'Before-period observations are missing. ':''}${c.after.mph==null?'After-period observations are missing. ':''}A missing comparison is not zero change.`:c.percent==null?'The before speed was zero, so percentage change is undefined. The mph change is still available.':c.limited?'Treat this as an early estimate: fewer than three dates contribute to a period, or some GPS samples are limited.':'Each contributing date has equal weight in its period. This is a descriptive before/after comparison.';
+  $('change-detail').innerHTML=`<div class="change-detail-title"><span>${c.weekday}, ${hourLabel(c.hour)} to ${hourLabel((c.hour+1)%24)} ET</span><span>${directionLabel(c.direction)}</span></div><div class="change-detail-grid"><div><span>Before / ${c.before.days} date${c.before.days===1?'':'s'}</span><strong>${mph(c.before.mph)}</strong></div><div><span>After / ${c.after.days} date${c.after.days===1?'':'s'}</span><strong>${mph(c.after.mph)}</strong></div><div><span>Speed change</span><strong>${signedChange(c[state.changeMetric],state.changeMetric)}</strong>${!missing?`<span>${signedChange(c[state.changeMetric==='percent'?'change':'percent'],state.changeMetric==='percent'?'change':'percent')}</span>`:''}</div></div><p>${esc(reason)}</p>`;
+}
+function downloadComparison(){
+  const o=comparisonOptions();
+  const header=['weekday','hour_et','direction','before_start','before_end','after_start','after_end','before_mph','after_mph','change_mph','change_percent','before_dates','after_dates','limited'];
+  const rows=state.changeCells.map(c=>[c.weekday,c.hour,c.direction,o.beforeStart,o.beforeEnd,o.afterStart,o.afterEnd,c.before.mph,c.after.mph,c.change,c.percent,c.before.days,c.after.days,c.limited].map(v=>v==null?'':v).join(','));
+  const blob=new Blob([[header.join(','),...rows].join('\r\n')],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='flatbush-weekday-hour-speed-changes.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 function chart(id,series,keys,getKey,format,type){
   const host=$(id), W=Math.max(host.clientWidth,300), H=host.clientHeight||285;
@@ -161,6 +237,14 @@ for(const id of ['hour-from','hour-to']){$(id).innerHTML=ALL.map(h=>`<option val
 $('hour-from').value='21';$('hour-to').value='6';
 for(const id of ['date-from','date-to','day-type','heat-direction'])$(id).addEventListener('change',()=>{if(id==='date-from'||id==='date-to')state.followLatest=false;state.showAll=false;render();});
 $('reset').addEventListener('click',()=>{reset();render();});$('refresh').addEventListener('click',refresh);$('download').addEventListener('click',download);$('show-all').addEventListener('click',()=>{state.showAll=true;renderTable();});
+for(const id of ['before-start','before-end','after-start','after-end','change-direction'])$(id).addEventListener('change',()=>{if(id==='after-end')state.changeFollow=false;renderComparison();});
+document.querySelectorAll('[data-change-metric]').forEach(button=>button.addEventListener('click',()=>{
+  state.changeMetric=button.dataset.changeMetric;document.querySelectorAll('[data-change-metric]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));renderComparison();
+}));
+$('change-reset').addEventListener('click',()=>{
+  $('before-start').value='2026-10-13';$('before-end').value='2026-11-06';$('after-start').value='2026-11-09';state.changeFollow=true;state.changeSelected=null;renderComparison();
+});
+$('change-download').addEventListener('click',downloadComparison);
 let resizeTimer;addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(render,180);});
 function clock(){ $('clock').textContent=new Date().toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit',timeZoneName:'short'});}
 clock();setInterval(clock,30000);

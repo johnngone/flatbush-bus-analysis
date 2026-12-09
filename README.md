@@ -1,6 +1,6 @@
 # Flatbush After Hours
 
-B41 speeds on Livingston Street–Grand Army Plaza, with a default 9 p.m.–6 a.m. view, daily trends, all 24 hours, a date/hour heatmap, coverage flags, and CSV downloads.
+B41 speeds on Livingston Street–Grand Army Plaza, with a weekday/hour before-and-after comparison, a default 9 p.m.–6 a.m. view, daily trends, all 24 hours, a date/hour heatmap, coverage flags, and CSV downloads.
 
 This standalone project contains the dashboard and its collection pipeline, adapted from the original Flatbush tracker.
 
@@ -53,7 +53,7 @@ This polls every 30 seconds and refreshes local `dist/data/hourly.json`. Keep th
 
 ## Historical data and limits
 
-This copy imports actual observations from Josh Greenman's public `bus-data` branch at pinned commit `52a3999794c33a68f4b5fc807c0dceb8b10f6a52`, rather than fabricating sample charts. Each `data/days/*.json` records the imported revision. The initial import has 533 usable hour/direction estimates on 33 dates: October 27–November 6 and November 9–16 at 9 and 10 p.m.; November 24–December 7 at 6 a.m.–10 p.m. Source files were unavailable for November 28 at 6 and 7 a.m., and some other cells have too few valid pairs for an estimate. Check the on-page heatmap for exact coverage. The most recent imported sample is December 7 at 10:44 p.m. Eastern.
+This copy imports actual observations from Josh Greenman's public `bus-data` branch at pinned commit `52a3999794c33a68f4b5fc807c0dceb8b10f6a52`, rather than fabricating sample charts. Each `data/days/*.json` records the imported revision. Historical imports now cover October 13-November 6, November 9-23, and November 24-December 7, 2026, generally at 6 a.m.-10:59 p.m. Source files were unavailable on November 11 at 4 and 5 p.m. and November 28 at 6 and 7 a.m.; some other cells have too few valid pairs for an estimate. Check the on-page coverage chart for exact gaps. Live observations are appended separately as the collector runs.
 
 The upstream collector generally ran 6 a.m.–10:59 p.m. The 7 a.m.–7 p.m. Flatbush spotlight is additionally restricted at aggregation time and uses fixed comparison dates. Its processed spotlight does not automatically extend just because raw snapshots continue to arrive. Missing midnight–6 a.m. history cannot be recovered from a current live feed. This project starts accumulating that history only after its own collector is running.
 
@@ -64,6 +64,18 @@ python scripts/import_archive.py --start 2026-12-01 --end 2026-12-07 --hours 6 7
 ```
 
 The importer downloads whole-fleet upstream hourly files before retaining only B41; broad backfills can transfer substantial data. Missing source hours are reported and remain gaps. It merges the downloaded snapshots with existing local raw data and rebuilds per-day summaries. Re-run `python scripts/tracker.py --build` to rebuild the dashboard summary from per-day files.
+
+## Weekday and hour speed changes
+
+The primary chart compares each calendar weekday and clock hour before and after the center-running lanes opened, with separate directions. Defaults match the original tracker: October 13-November 6, 2026 (the last four construction weeks), versus November 9 through the latest observation date. Both periods are editable; the after end date advances automatically until you change it manually. Comparison periods are independent of the raw-speed filters below.
+
+For each weekday/hour/direction, first calculate each date's speed from its distance and bus time, then take the harmonic mean across dates in each period. Every available date has equal weight, so denser new collection does not outweigh older sampled dates. Change in mph is after minus before; percent change divides that difference by before. A zero baseline cannot yield a percentage unless both speeds are zero. Holidays are included in their calendar weekday.
+
+Red means slower; green means faster. Gray means within 2% in percent mode or 0.1 mph in mph mode. Color strength caps at 50% or 4 mph; displayed values remain uncapped. Hatched cells mean no comparison, not zero change. Select a cell to see both speeds, date counts and limitations. A corner dot flags fewer than three dates in either period or limited source samples. Download change CSV exports all 168 weekday/hour combinations and their sample counts.
+
+Unlike the raw overnight charts, Monday at 1 a.m. here means Monday morning. The original archive has no pre-opening observations from 11 p.m. to 6 a.m.; collecting now cannot reconstruct those past speeds. Actual new overnight speeds remain available in the raw charts even when their before/after change is unavailable.
+
+Historical summaries also ship in `dist/data/comparison-history.json`, generated with `python scripts/build_comparison_history.py`. This allows a backfill to deploy while collection continues. The browser merges it with the live summary by date/hour/direction, preferring the live record and counting each observation once. After importing historical data, regenerate this file and commit the per-day summaries. The deployment rebuilds the main hourly file from those summaries.
 
 ## Method
 

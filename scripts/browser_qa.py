@@ -25,6 +25,7 @@ with sync_playwright() as p:
     browser=p.chromium.launch(headless=True)
     context=browser.new_context(viewport={'width':1440,'height':1000},device_scale_factor=1)
     context.route('**/data/hourly.json?*',lambda route:route.fulfill(json=current_payload[0]))
+    context.route('**/data/comparison-history.json',lambda route:route.fulfill(json=baseline))
     page=context.new_page()
     errors=[]
     page.on('pageerror',lambda e: errors.append(str(e)))
@@ -33,6 +34,28 @@ with sync_playwright() as p:
     assert page.locator('#stat-s').inner_text()!='—'
     assert 'partial' in page.locator('#stat-s').inner_text()
     assert page.locator('#heatmap .heat-cell').count()==14*24
+    assert page.locator('[data-change-cell]').count()==7*24
+    page.locator('[data-change-cell="8"]').click()
+    assert 'Monday' in page.locator('#change-detail').inner_text()
+    assert 'Before /' in page.locator('#change-detail').inner_text()
+    page.get_by_role('button',name='mph change',exact=True).click()
+    assert page.locator('[data-change-cell="8"]').inner_text().endswith('%') is False
+    page.select_option('#change-direction','N')
+    assert 'Northbound' in page.locator('#change-detail').inner_text()
+    page.locator('[data-change-cell="0"]').click()
+    assert 'missing' in page.locator('#change-detail').inner_text()
+    assert 'unavailable' in page.locator('[data-change-cell="0"]').get_attribute('class')
+    page.locator('#before-end').fill('2026-11-09')
+    page.locator('#before-end').dispatch_event('change')
+    assert 'non-overlapping' in page.locator('#change-coverage-note').inner_text()
+    page.get_by_role('button',name='Reset comparison',exact=True).click()
+    page.get_by_role('button',name='% change',exact=True).click()
+    page.select_option('#change-direction','S')
+    with page.expect_download() as change_dl:
+        page.get_by_role('button',name='Download change CSV',exact=True).click()
+    change_dl.value.save_as(str(ART/'weekday-hour-changes.csv'))
+    assert len((ART/'weekday-hour-changes.csv').read_text().splitlines())==169
+    page.locator('.change-section').screenshot(path=str(ART/'comparison-desktop.png'))
     page.screenshot(path=str(ART/'desktop.png'),full_page=True)
     page.get_by_role('button',name='Full 24 hours',exact=True).click()
     assert page.locator('#daily-title').inner_text()=='Day by day'
@@ -82,7 +105,7 @@ with sync_playwright() as p:
     page.wait_for_function('!document.querySelector("#refresh").disabled')
     assert page.locator('#date-to').input_value()==old_end
     assert not errors, errors
-    print(json.dumps({'desktop':'passed','mobile':'passed','filters':'passed','csv':'passed','refresh_failure_retains_data':'passed','default_dates_follow_updates':'passed','manual_dates_preserved':'passed','page_errors':errors}))
+    print(json.dumps({'desktop':'passed','mobile':'passed','weekday_hour_comparison':'passed','comparison_period_validation':'passed','comparison_csv':'passed','filters':'passed','csv':'passed','refresh_failure_retains_data':'passed','default_dates_follow_updates':'passed','manual_dates_preserved':'passed','page_errors':errors}))
     browser.close()
 server.shutdown()
 server.server_close()
