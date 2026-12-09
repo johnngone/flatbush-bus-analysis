@@ -13,6 +13,7 @@ ART=ROOT/'artifacts'
 ART.mkdir(exist_ok=True)
 baseline=json.loads((ROOT/'dist/data/hourly.json').read_text(encoding='utf-8'))
 baseline['rows']=[r for r in baseline['rows'] if r['date']<='2026-12-07']
+baseline['coverage']=[r for r in baseline.get('coverage',[]) if r['date']<='2026-12-07']
 baseline['collection']={'mode':'archive','active':False}
 current_payload=[baseline]
 class QuietHandler(SimpleHTTPRequestHandler):
@@ -48,6 +49,8 @@ with sync_playwright() as p:
     page.get_by_role('button',name='Reset',exact=True).click()
     page.locator('.heat-cell:not(.missing):not(.excluded)').first.click()
     assert 'GPS pairs' in page.locator('#cell-detail').inner_text()
+    page.locator('.heat-cell.missing:not(.sampled):not(.excluded)').first.click()
+    assert 'No collection samples' in page.locator('#cell-detail').inner_text()
     with page.expect_download() as dl:
         page.get_by_role('button',name='Download CSV').click()
     dl.value.save_as(str(ART/'selection.csv'))

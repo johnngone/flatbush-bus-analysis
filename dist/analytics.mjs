@@ -7,6 +7,10 @@ export function shiftDate(date, n) {
 export function dayKey(row, hours) {
   return hours[0]>hours.at(-1)&&row.hour<hours[0] ? shiftDate(row.date,-1):row.date;
 }
+export function latestWindowDate(rows,hours) {
+  const selected=rows.filter(r=>hours.includes(r.hour));
+  return (selected.length?selected:rows).reduce((latest,r)=>{const d=dayKey(r,hours);return d>latest?d:latest;},'');
+}
 export function meanHours(rows) {
   const map=new Map();
   for(const r of rows){const v=map.get(r.hour)||{meters:0,seconds:0};v.meters+=r.meters;v.seconds+=r.seconds;map.set(r.hour,v);}

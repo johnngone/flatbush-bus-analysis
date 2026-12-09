@@ -1,4 +1,4 @@
-import {NIGHT,ALL,DAY,shiftDate,dayKey,meanHours,filterRows,dailySeries,hourlySeries,dateRange} from './analytics.mjs';
+import {NIGHT,ALL,DAY,shiftDate,dayKey,latestWindowDate,meanHours,filterRows,dailySeries,hourlySeries,dateRange} from './analytics.mjs';
 const $=id=>document.getElementById(id);
 const state={data:null,window:'night',hours:NIGHT,rows:[],showAll:false,followLatest:true,config:{dataUrl:'./data/hourly.json',refreshSeconds:60},loading:false};
 const colors={S:'#e6f294',N:'#83c8e9'};
@@ -14,10 +14,13 @@ function tooltip(node,text){
   node.addEventListener('pointerenter',show);node.addEventListener('focus',show);node.addEventListener('pointerleave',()=>tip.hidden=true);node.addEventListener('blur',()=>tip.hidden=true);
 }
 function filters(){return {start:$('date-from').value,end:$('date-to').value,days:$('day-type').value,hours:state.hours};}
+function rollingDates(){
+  const latest=latestWindowDate([...state.data.rows,...(state.data.coverage||[])],state.hours);
+  $('date-to').value=latest;$('date-from').value=shiftDate(latest,-13);
+}
 function reset(){
   state.followLatest=true;
-  const latest=state.data.rows.reduce((a,r)=>r.date>a?r.date:a,'');
-  $('date-to').value=latest;$('date-from').value=shiftDate(latest,-13);$('day-type').value='all';state.window='night';state.hours=NIGHT;state.showAll=false;
+  $('day-type').value='all';state.window='night';state.hours=NIGHT;state.showAll=false;rollingDates();
   document.querySelectorAll('[data-window]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.window==='night')));$('custom-hours').hidden=true;
 }
 function validate(data){
@@ -36,10 +39,7 @@ async function refresh(){
     const data=validate(await response.json()), first=!state.data;
     state.data=data;
     if(first)reset();
-    else if(state.followLatest){
-      const latest=data.rows.reduce((a,r)=>r.date>a?r.date:a,'');
-      $('date-to').value=latest;$('date-from').value=shiftDate(latest,-13);
-    }
+    else if(state.followLatest)rollingDates();
     render();
     const age=(Date.now()-Date.parse(data.latestSnapshot))/60000;
     const archive=!data.collection?.active;
@@ -131,7 +131,7 @@ function renderHeatmap(dates){
       const missing=cov?`No usable speed estimate despite ${cov.polls} MTA polls (~${(cov.sampledSeconds/60).toFixed(1)} sampled minutes). Too few qualifying B41 GPS pairs in this direction.`:'No collection samples for this hour. This is a gap in our archive, not an MTA operating-hours statement.';
       const text=`${fmtDate(actualDate,{weekday:'short',month:'short',day:'numeric',year:'numeric'})}, ${hourLabel(hour)}–${hourLabel((hour+1)%24)} ET · ${directionLabel(direction)}: ${r?`${mph(r.mph)} · ${r.vehicles} buses · ${r.pairs} GPS pairs · ~${(r.sampledSeconds/60).toFixed(1)} sampled minutes${r.limited?' · limited sample':''}`:missing}${excluded?' · Outside the selected time window':''}`;
       const i=details.push(text)-1;
-      html+=`<button type="button" data-cell="${i}" class="heat-cell${r?'':' missing'}${excluded?' excluded':''}${r?.limited?' limited':''}" ${r?`style="background:${heatColor(r.mph)};color:${r.mph<7?'#dce7e4':'#13271e'}"`:''} aria-label="${esc(text)}">${r?r.mph.toFixed(0):'–'}</button>`;
+      html+=`<button type="button" data-cell="${i}" class="heat-cell${r?'':' missing'}${!r&&cov?' sampled':''}${excluded?' excluded':''}${r?.limited?' limited':''}" ${r?`style="background:${heatColor(r.mph)};color:${r.mph<7?'#dce7e4':'#13271e'}"`:''} aria-label="${esc(text)}">${r?r.mph.toFixed(0):cov?'·':'–'}</button>`;
     }
   }
   $('heatmap').innerHTML=html+'</div>';
@@ -154,9 +154,9 @@ function download(){
 document.querySelectorAll('[data-window]').forEach(b=>b.addEventListener('click',()=>{
   state.window=b.dataset.window;document.querySelectorAll('[data-window]').forEach(n=>n.setAttribute('aria-pressed',String(n===b)));
   $('custom-hours').hidden=state.window!=='custom';
-  if(state.window==='custom')customHours();else{state.hours=state.window==='night'?NIGHT:state.window==='all'?ALL:DAY;render();}
+  if(state.window==='custom')customHours();else{state.hours=state.window==='night'?NIGHT:state.window==='all'?ALL:DAY;if(state.data&&state.followLatest)rollingDates();render();}
 }));
-function customHours(){let a=Number($('hour-from').value),b=Number($('hour-to').value);state.hours=[];do{state.hours.push(a);a=(a+1)%24;}while(a!==b&&state.hours.length<24);render();}
+function customHours(){let a=Number($('hour-from').value),b=Number($('hour-to').value);state.hours=[];do{state.hours.push(a);a=(a+1)%24;}while(a!==b&&state.hours.length<24);if(state.data&&state.followLatest)rollingDates();render();}
 for(const id of ['hour-from','hour-to']){$(id).innerHTML=ALL.map(h=>`<option value="${h}">${hourLabel(h)}</option>`).join('');$(id).addEventListener('change',customHours);}
 $('hour-from').value='21';$('hour-to').value='6';
 for(const id of ['date-from','date-to','day-type','heat-direction'])$(id).addEventListener('change',()=>{if(id==='date-from'||id==='date-to')state.followLatest=false;state.showAll=false;render();});
