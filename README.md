@@ -34,6 +34,8 @@ GitHub Pages can serve automatically updated data, but it cannot run a permanent
 
 The page re-fetches `dist/data/hourly.json` every 60 seconds while visible. This does not make MTA calls or expose your key. The imported archive is labeled as an archive until actual collection succeeds.
 
+The default 14-day date range advances when observations arrive for a new date. If you choose dates manually, your range stays fixed during refreshes. Reset restores the rolling range.
+
 While the repository secret is missing, the workflow publishes the existing archive and reports that live collection is waiting for configuration. Adding the secret enables collection on the next scheduled run, or immediately through a manual workflow run.
 
 If you host the dashboard somewhere else and want it to follow your GitHub collector, set `dist/config.json`'s `dataUrl` to your public repository's raw URL, for example `https://raw.githubusercontent.com/YOUR-NAME/YOUR-REPO/main/dist/data/hourly.json`. That data source must permit browser CORS requests. The default relative URL works directly on Pages without that configuration.

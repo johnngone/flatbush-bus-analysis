@@ -1,6 +1,6 @@
 import {NIGHT,ALL,DAY,shiftDate,dayKey,meanHours,filterRows,dailySeries,hourlySeries,dateRange} from './analytics.mjs';
 const $=id=>document.getElementById(id);
-const state={data:null,window:'night',hours:NIGHT,rows:[],showAll:false,config:{dataUrl:'./data/hourly.json',refreshSeconds:60},loading:false};
+const state={data:null,window:'night',hours:NIGHT,rows:[],showAll:false,followLatest:true,config:{dataUrl:'./data/hourly.json',refreshSeconds:60},loading:false};
 const colors={S:'#e6f294',N:'#83c8e9'};
 const fmtDate=(d,opts={month:'short',day:'numeric'})=>new Intl.DateTimeFormat('en-US',{...opts,timeZone:'UTC'}).format(new Date(d+'T12:00:00Z'));
 const fmtTimestamp=(d,opts={month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'})=>new Intl.DateTimeFormat('en-US',{...opts,timeZone:'America/New_York'}).format(new Date(d));
@@ -15,6 +15,7 @@ function tooltip(node,text){
 }
 function filters(){return {start:$('date-from').value,end:$('date-to').value,days:$('day-type').value,hours:state.hours};}
 function reset(){
+  state.followLatest=true;
   const latest=state.data.rows.reduce((a,r)=>r.date>a?r.date:a,'');
   $('date-to').value=latest;$('date-from').value=shiftDate(latest,-13);$('day-type').value='all';state.window='night';state.hours=NIGHT;state.showAll=false;
   document.querySelectorAll('[data-window]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.window==='night')));$('custom-hours').hidden=true;
@@ -33,7 +34,13 @@ async function refresh(){
     const url=new URL(state.config.dataUrl,location.href);url.searchParams.set('_',Date.now());
     const response=await fetch(url,{cache:'no-store'});if(!response.ok)throw Error('Data request failed');
     const data=validate(await response.json()), first=!state.data;
-    state.data=data;if(first)reset();render();
+    state.data=data;
+    if(first)reset();
+    else if(state.followLatest){
+      const latest=data.rows.reduce((a,r)=>r.date>a?r.date:a,'');
+      $('date-to').value=latest;$('date-from').value=shiftDate(latest,-13);
+    }
+    render();
     const age=(Date.now()-Date.parse(data.latestSnapshot))/60000;
     const archive=!data.collection?.active;
     $('status-label').textContent=archive?'IMPORTED ARCHIVE':age<20?'RECENT MTA SAMPLES':age<90?'AWAITING NEXT SAMPLE':'COLLECTION STALE';
@@ -149,7 +156,7 @@ document.querySelectorAll('[data-window]').forEach(b=>b.addEventListener('click'
 function customHours(){let a=Number($('hour-from').value),b=Number($('hour-to').value);state.hours=[];do{state.hours.push(a);a=(a+1)%24;}while(a!==b&&state.hours.length<24);render();}
 for(const id of ['hour-from','hour-to']){$(id).innerHTML=ALL.map(h=>`<option value="${h}">${hourLabel(h)}</option>`).join('');$(id).addEventListener('change',customHours);}
 $('hour-from').value='21';$('hour-to').value='6';
-for(const id of ['date-from','date-to','day-type','heat-direction'])$(id).addEventListener('change',()=>{state.showAll=false;render();});
+for(const id of ['date-from','date-to','day-type','heat-direction'])$(id).addEventListener('change',()=>{if(id==='date-from'||id==='date-to')state.followLatest=false;state.showAll=false;render();});
 $('reset').addEventListener('click',()=>{reset();render();});$('refresh').addEventListener('click',refresh);$('download').addEventListener('click',download);$('show-all').addEventListener('click',()=>{state.showAll=true;renderTable();});
 let resizeTimer;addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(render,180);});
 function clock(){ $('clock').textContent=new Date().toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit',timeZoneName:'short'});}
