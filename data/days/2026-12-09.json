@@ -1,1 +1,1 @@
-{"rows":[],"coverage":[{"date":"2026-12-09","hour":1,"polls":18,"sampledSeconds":540}],"latestSnapshot":"2026-12-09T06:36:53.051750Z"}
+{"rows":[{"date":"2026-12-09","hour":1,"direction":"S","meters":1269.8,"seconds":240.71,"mph":11.8,"pairs":8,"vehicles":1,"sampledSeconds":840,"limited":true}],"coverage":[{"date":"2026-12-09","hour":1,"polls":28,"sampledSeconds":840}],"latestSnapshot":"2026-12-09T06:42:01.200396Z"}
