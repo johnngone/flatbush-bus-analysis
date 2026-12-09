@@ -1,1 +1,1 @@
-{"mode":"archive","active":false}
+{"mode":"github-actions","active":true,"pollSeconds":30,"burstMinutes":6.0,"lastSuccessfulPoll":"2026-12-09T03:45:46.464905Z"}
