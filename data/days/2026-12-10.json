@@ -1,1 +1,1 @@
-{"rows":[{"date":"2026-12-10","hour":0,"direction":"S","meters":380.93,"seconds":199.77,"mph":4.27,"pairs":7,"vehicles":1,"sampledSeconds":330,"limited":true}],"coverage":[{"date":"2026-12-10","hour":0,"polls":11,"sampledSeconds":330}],"latestSnapshot":"2026-12-10T05:07:08.063101Z"}
+{"rows":[{"date":"2026-12-10","hour":0,"direction":"S","meters":1379.9,"seconds":409.77,"mph":7.53,"pairs":11,"vehicles":1,"sampledSeconds":630,"limited":true}],"coverage":[{"date":"2026-12-10","hour":0,"polls":21,"sampledSeconds":630}],"latestSnapshot":"2026-12-10T05:14:02.424154Z"}
